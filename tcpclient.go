@@ -217,6 +217,13 @@ func (mb *tcpTransporter) connect() error {
 	return nil
 }
 
+func (mb *tcpTransporter) UseConnect(conn net.Conn) error {
+	if mb.conn == nil {
+		mb.conn = conn
+	}
+	return nil
+}
+
 func (mb *tcpTransporter) startCloseTimer() {
 	if mb.IdleTimeout <= 0 {
 		return

@@ -54,6 +54,18 @@ client := modbus.NewClient(handler)
 results, err := client.ReadDiscreteInputs(15, 2)
 results, err = client.WriteMultipleRegisters(1, 2, []byte{0, 3, 0, 4})
 results, err = client.WriteMultipleCoils(5, 10, []byte{4, 3})
+
+// Modbus TCP slave start TCP connect as client
+listener, err := net.Listen("tcp", "MasterIP:Port")
+conn, err := listener.Accept()
+handler := modbus.NewTCPClientHandler("")
+handler.UseConnect(conn) // listen conn from slave
+defer handler.Close()
+
+client := modbus.NewClient(handler)
+results, err := client.ReadDiscreteInputs(15, 2)
+results, err = client.WriteMultipleRegisters(1, 2, []byte{0, 3, 0, 4})
+results, err = client.WriteMultipleCoils(5, 10, []byte{4, 3})
 ```
 
 ```go
