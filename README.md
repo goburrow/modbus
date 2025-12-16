@@ -23,6 +23,7 @@ Supported formats
 -----------------
 *   TCP
 *   Serial (RTU, ASCII)
+*   RTU over TCP (for serial-to-ethernet converters)
 
 Usage
 -----
@@ -36,6 +37,10 @@ results, err := client.ReadInputRegisters(8, 1)
 // Modbus RTU/ASCII
 // Default configuration is 19200, 8, 1, even
 client = modbus.RTUClient("/dev/ttyS0")
+results, err = client.ReadCoils(2, 1)
+
+// Modbus RTU over TCP (for ser2sock/serial-to-ethernet converters)
+client = modbus.RTUClient("tcp://localhost:4000")
 results, err = client.ReadCoils(2, 1)
 ```
 
@@ -59,12 +64,27 @@ results, err = client.WriteMultipleCoils(5, 10, []byte{4, 3})
 ```go
 // Modbus RTU/ASCII
 handler := modbus.NewRTUClientHandler("/dev/ttyUSB0")
-handler.BaudRate = 115200
-handler.DataBits = 8
-handler.Parity = "N"
-handler.StopBits = 1
+serialTransporter := handler.GetSerialTransporter()
+serialTransporter.BaudRate = 115200
+serialTransporter.DataBits = 8
+serialTransporter.Parity = "N"
+serialTransporter.StopBits = 1
 handler.SlaveId = 1
-handler.Timeout = 5 * time.Second
+
+err := handler.Connect()
+defer handler.Close()
+
+client := modbus.NewClient(handler)
+results, err := client.ReadDiscreteInputs(15, 2)
+```
+
+```go
+// Modbus RTU over TCP (for ser2sock/serial-to-ethernet converters)
+handler := modbus.NewRTUClientHandler("tcp://localhost:4000")
+handler.SlaveId = 1
+tcpTransporter := handler.GetTCPTransporter()
+tcpTransporter.Timeout = 5 * time.Second
+tcpTransporter.Logger = log.New(os.Stdout, "rtu-tcp: ", log.LstdFlags)
 
 err := handler.Connect()
 defer handler.Close()
