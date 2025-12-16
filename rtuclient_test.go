@@ -96,3 +96,52 @@ func BenchmarkRTUDecoder(b *testing.B) {
 		}
 	}
 }
+
+func TestRTUTCPHandlerCreation(t *testing.T) {
+	handler := NewRTUClientHandler("tcp://localhost:4000")
+
+	// Verify TCP transporter was created
+	tcpTransporter := handler.GetTCPTransporter()
+	if tcpTransporter == nil {
+		t.Fatal("Expected TCP transporter, got nil")
+	}
+
+	// Verify serial transporter is nil
+	serialTransporter := handler.GetSerialTransporter()
+	if serialTransporter != nil {
+		t.Fatal("Expected nil serial transporter for TCP address")
+	}
+
+	// Verify address was parsed correctly
+	if tcpTransporter.Address != "localhost:4000" {
+		t.Fatalf("Expected address 'localhost:4000', got '%s'", tcpTransporter.Address)
+	}
+}
+
+func TestRTUSerialHandlerCreation(t *testing.T) {
+	handler := NewRTUClientHandler("/dev/ttyUSB0")
+
+	// Verify serial transporter was created
+	serialTransporter := handler.GetSerialTransporter()
+	if serialTransporter == nil {
+		t.Fatal("Expected serial transporter, got nil")
+	}
+
+	// Verify TCP transporter is nil
+	tcpTransporter := handler.GetTCPTransporter()
+	if tcpTransporter != nil {
+		t.Fatal("Expected nil TCP transporter for serial address")
+	}
+
+	// Verify address was set correctly
+	if serialTransporter.Address != "/dev/ttyUSB0" {
+		t.Fatalf("Expected address '/dev/ttyUSB0', got '%s'", serialTransporter.Address)
+	}
+}
+
+func TestRTUClientWithTCP(t *testing.T) {
+	client := RTUClient("tcp://192.168.1.100:502")
+	if client == nil {
+		t.Fatal("Expected client, got nil")
+	}
+}
