@@ -55,13 +55,18 @@ type tcpPackager struct {
 	SlaveId byte
 }
 
+func (mb *tcpPackager) SetSlaveId(slaveId byte) {
+	mb.SlaveId = slaveId
+}
+
 // Encode adds modbus application protocol header:
-//  Transaction identifier: 2 bytes
-//  Protocol identifier: 2 bytes
-//  Length: 2 bytes
-//  Unit identifier: 1 byte
-//  Function code: 1 byte
-//  Data: n bytes
+//
+//	Transaction identifier: 2 bytes
+//	Protocol identifier: 2 bytes
+//	Length: 2 bytes
+//	Unit identifier: 1 byte
+//	Function code: 1 byte
+//	Data: n bytes
 func (mb *tcpPackager) Encode(pdu *ProtocolDataUnit) (adu []byte, err error) {
 	adu = make([]byte, tcpHeaderSize+1+len(pdu.Data))
 
@@ -107,10 +112,11 @@ func (mb *tcpPackager) Verify(aduRequest []byte, aduResponse []byte) (err error)
 }
 
 // Decode extracts PDU from TCP frame:
-//  Transaction identifier: 2 bytes
-//  Protocol identifier: 2 bytes
-//  Length: 2 bytes
-//  Unit identifier: 1 byte
+//
+//	Transaction identifier: 2 bytes
+//	Protocol identifier: 2 bytes
+//	Length: 2 bytes
+//	Unit identifier: 1 byte
 func (mb *tcpPackager) Decode(adu []byte) (pdu *ProtocolDataUnit, err error) {
 	// Read length value in the header
 	length := binary.BigEndian.Uint16(adu[4:])
@@ -156,6 +162,19 @@ func (mb *tcpTransporter) Send(aduRequest []byte) (aduResponse []byte, err error
 	// Set timer to close when idle
 	mb.lastActivity = time.Now()
 	mb.startCloseTimer()
+
+	/*
+	 * If an answer to a previously timed-out request is already in teh buffer, this will result
+	 * in a transaction ID mismatch from which we will never recover.  To prevent this, just
+	 * flush any previous reponses before launching the next poll.  That's throwing away
+	 * possibly useful data, but the previous request was already satisfied with a timeout
+	 * error so that probably makes the most sense here.
+	 *
+	 * Be aware that this call resets the read deadline.
+	 */
+	// from https://github.com/goburrow/modbus/pull/65
+	mb.flushAll()
+
 	// Set write and read timeout
 	var timeout time.Time
 	if mb.Timeout > 0 {
@@ -167,11 +186,17 @@ func (mb *tcpTransporter) Send(aduRequest []byte) (aduResponse []byte, err error
 	// Send data
 	mb.logf("modbus: sending % x", aduRequest)
 	if _, err = mb.conn.Write(aduRequest); err != nil {
+		if e := mb.close(); e != nil {
+			mb.logf("modbus: close error %v", e)
+		}
 		return
 	}
 	// Read header first
 	var data [tcpMaxLength]byte
 	if _, err = io.ReadFull(mb.conn, data[:tcpHeaderSize]); err != nil {
+		if e := mb.close(); e != nil {
+			mb.logf("modbus: close error %v", e)
+		}
 		return
 	}
 	// Read length, ignore transaction & protocol id (4 bytes)
@@ -239,7 +264,7 @@ func (mb *tcpTransporter) Close() error {
 // flush flushes pending data in the connection,
 // returns io.EOF if connection is closed.
 func (mb *tcpTransporter) flush(b []byte) (err error) {
-	if err = mb.conn.SetReadDeadline(time.Now()); err != nil {
+	if err = mb.conn.SetReadDeadline(time.Now().Add(1 * time.Microsecond)); err != nil {
 		return
 	}
 	// Timeout setting will be reset when reading
@@ -250,6 +275,32 @@ func (mb *tcpTransporter) flush(b []byte) (err error) {
 		}
 	}
 	return
+}
+
+/**
+ * This function implements a non-blocking read flush.  Be warned it resets
+ * the read deadline.
+ */
+func (mb *tcpTransporter) flushAll() (int, error) {
+	if err := mb.conn.SetReadDeadline(time.Now()); err != nil {
+		return 0, err
+	}
+
+	count := 0
+	buffer := make([]byte, 1024)
+
+	for {
+		n, err := mb.conn.Read(buffer)
+
+		if err != nil {
+			return count + n, err
+		} else if n > 0 {
+			count = count + n
+		} else {
+			/* didn't flush any new bytes, return */
+			return count, err
+		}
+	}
 }
 
 func (mb *tcpTransporter) logf(format string, v ...interface{}) {
@@ -275,7 +326,7 @@ func (mb *tcpTransporter) closeIdle() {
 	if mb.IdleTimeout <= 0 {
 		return
 	}
-	idle := time.Now().Sub(mb.lastActivity)
+	idle := time.Since(mb.lastActivity)
 	if idle >= mb.IdleTimeout {
 		mb.logf("modbus: closing connection due to idle timeout: %v", idle)
 		mb.close()
