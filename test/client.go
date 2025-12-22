@@ -7,7 +7,7 @@ package test
 import (
 	"testing"
 
-	"github.com/goburrow/modbus"
+	"github.com/TwoMental/modbus"
 )
 
 func ClientTestReadCoils(t *testing.T, client modbus.Client) {
